@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus Arcade</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 28V4l24 24V4' fill='none' stroke='%230ff0c8' stroke-width='5'/></svg>">
+</head>
+<body>
+<header>
+  <button class="icon" id="menu" aria-label="Menu">☰</button>
+  <a class="logo" href="#/">NEXUS<b>ARCADE</b></a>
+  <input id="search" type="search" placeholder="Search games" aria-label="Search games">
+  <button class="icon" id="sound" aria-label="Toggle sound">🔊</button>
+  <button class="icon" id="chatBtn" aria-label="Chat and party">💬<i id="unread" hidden></i></button>
+  <div id="account"></div>
+</header>
+<nav id="side"></nav>
+<main id="view"></main>
+<aside id="chat" hidden>
+  <div class="row between"><h3>Social</h3><button class="icon" id="chatClose" aria-label="Close">✕</button></div>
+  <div id="party"></div>
+  <div class="row"><button class="chip on" data-scope="global">Global</button><button class="chip" data-scope="party">Party</button></div>
+  <ul id="log"></ul>
+  <form id="chatForm" class="row"><input id="chatInput" maxlength="200" placeholder="Message" autocomplete="off"><button class="btn">Send</button></form>
+</aside>
+<div id="toasts"></div>
+<dialog id="auth">
+  <form id="authForm" method="dialog">
+    <h2>Join Nexus</h2>
+    <input name="username" placeholder="Username" autocomplete="username" minlength="3" maxlength="16" required>
+    <input name="password" type="password" placeholder="Password (8+ characters)" autocomplete="current-password" minlength="8" required>
+    <p class="error" id="authError"></p>
+    <div class="row"><button class="btn" value="login">Sign in</button><button class="btn ghost" value="register">Create account</button></div>
+    <div class="row between"><button type="button" class="link" id="guest">Play as guest</button><button type="button" class="link" id="authClose">Cancel</button></div>
+  </form>
+</dialog>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>
