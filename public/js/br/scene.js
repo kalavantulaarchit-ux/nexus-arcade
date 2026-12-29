@@ -2,17 +2,23 @@
 import { terrain, rng, POIS, HALF, CELL, LEVEL, MATERIALS, WEAPONS, HEALS } from '../../shared/game.js';
 import { quad, tri } from './gl.js';
 
+export const SEA = -4;
+
 export function staticMesh(world) {
   const out = [], r = rng(world.seed + 9), step = 4, edge = HALF + 24;
+  const height = (x, z) => {
+    const over = Math.min(1, Math.max(0, (Math.max(Math.abs(x), Math.abs(z)) - HALF - 2) / 16));
+    return terrain(x, z) * (1 - over) + (SEA - 3) * over;
+  };
   const ground = (x, z) => {
     const h = terrain(x, z), n = r() * 0.05;
-    if (Math.abs(x) > HALF + 2 || Math.abs(z) > HALF + 2) return [0.12, 0.3 + n, 0.45];
+    if (Math.abs(x) > HALF + 2 || Math.abs(z) > HALF + 2) return [0.8 + n, 0.71 + n, 0.47];
     for (const p of POIS) if (Math.hypot(x - p.x, z - p.z) < 25) return [0.42 + n, 0.4 + n, 0.42 + n];
     if (h < 1) return [0.76 + n, 0.68 + n, 0.45];
     if (h > 8) return [0.45 + n, 0.55 + n, 0.36];
-    return [0.24 + n, 0.52 + n * 2 + Math.sin(x * 0.09) * 0.04, 0.24];
+    return [0.25 + n, 0.47 + n * 2 + Math.sin(x * 0.09) * 0.04, 0.2];
   };
-  const v = (x, z) => [x, terrain(x, z), z];
+  const v = (x, z) => [x, height(x, z), z];
   for (let x = -edge; x < edge; x += step) for (let z = -edge; z < edge; z += step) {
     const a = v(x, z), b = v(x, z + step), c = v(x + step, z + step), d = v(x + step, z);
     tri(out, a, b, c, ground(x + 1, z + 2)); tri(out, a, c, d, ground(x + 3, z + 1));
@@ -41,6 +47,31 @@ export function staticMesh(world) {
       for (let y = s.min[1] + 3; y < s.max[1] - 1; y += 3) addBox([s.min[0] - 0.05, y, s.min[2] - 0.05], [s.max[0] + 0.05, y + 0.25, s.max[2] + 0.05], [0.95, 0.2, 0.7]);
     }
   }
+  // Dirt roads from the central tower to every location, lined with lamps.
+  const hub = POIS.find(p => p.x === 0 && p.z === 0);
+  for (const p of POIS) {
+    if (p === hub) continue;
+    const len = Math.hypot(p.x, p.z), ux = p.x / len, uz = p.z / len, px = -uz * 1.7, pz = ux * 1.7;
+    const at = (d, side) => { const x = ux * d + px * side, z = uz * d + pz * side; return [x, terrain(x, z) + 0.12, z]; };
+    for (let d = 6; d < len - 4; d += 2) {
+      const shade = 0.93 + r() * 0.12;
+      quad(out, at(d, -1), at(d, 1), at(d + 2.05, 1), at(d + 2.05, -1), [0.55 * shade, 0.43 * shade, 0.29 * shade]);
+    }
+    for (let d = 30; d < len - 30; d += 22) {
+      const [x, y, z] = at(d, d % 44 < 22 ? 1.7 : -1.7);
+      addBox([x - 0.09, y - 0.3, z - 0.09], [x + 0.09, y + 3.2, z + 0.09], [0.16, 0.17, 0.22]);
+      addBox([x - 0.28, y + 3.2, z - 0.28], [x + 0.28, y + 3.55, z + 0.28], [1, 0.86, 0.5]);
+    }
+  }
+  // Rooftop vents, antennas and signs.
+  for (const s of world.structures) {
+    const w = s.max[0] - s.min[0], d = s.max[2] - s.min[2];
+    if (s.max[1] - s.min[1] >= 1 || w < 6 || d < 6) continue;
+    const x = s.min[0] + 1.2 + r() * (w - 2.8), z = s.min[2] + 1.2 + r() * (d - 2.8), y = s.max[1];
+    addBox([x, y, z], [x + 1.1, y + 0.55, z + 0.9], [0.55, 0.58, 0.66]);
+    if (r() < 0.6) { addBox([s.min[0] + 0.6, y, s.min[2] + 0.6], [s.min[0] + 0.7, y + 2.4, s.min[2] + 0.7], [0.2, 0.2, 0.25]); addBox([s.min[0] + 0.52, y + 2.4, s.min[2] + 0.52], [s.min[0] + 0.78, y + 2.65, s.min[2] + 0.78], [1, 0.2, 0.35]); }
+    if (r() < 0.5) addBox([s.min[0] + 1.5, y, s.max[2] - 0.25], [s.max[0] - 1.5, y + 0.8, s.max[2] - 0.1], r() < 0.5 ? [1, 0.2, 0.65] : [0.1, 0.9, 0.85]);
+  }
   // Decorative grass, flowers and pebbles (no collision).
   for (let i = 0; i < 2600; i++) {
     const x = (r() * 2 - 1) * HALF, z = (r() * 2 - 1) * HALF;
@@ -61,12 +92,12 @@ export function drawProps(R, world, eye, shakes, now) {
     if (Math.hypot(p.x - eye[0], p.z - eye[2]) > 260) continue;
     const s = p.s, shake = (shakes.get(p.id) || 0) > now ? Math.sin(now * 60) * 0.12 : 0, x = p.x + shake;
     if (p.type === 'tree') {
-      const hue = (p.id % 5) * 0.025;
+      const hue = (p.id % 5) * 0.025, sway = Math.sin(now * 1.4 + p.id) * 0.07 * s;
       R.add('cyl', x, p.y + 1.3 * s, p.z, 0.55 * s, 2.8 * s, 0.55 * s, [0.42, 0.28, 0.17]);
-      if (p.id % 3) for (let i = 0; i < 3; i++) R.add('cone', x, p.y + (2.6 + i) * s, p.z, (2.8 - i * 0.7) * s, 1.9 * s, (2.8 - i * 0.7) * s, [0.1 + hue, 0.4 + i * 0.06, 0.26], p.id + i);
+      if (p.id % 3) for (let i = 0; i < 3; i++) R.add('cone', x + sway * (i + 1) / 2, p.y + (2.6 + i) * s, p.z, (2.8 - i * 0.7) * s, 1.9 * s, (2.8 - i * 0.7) * s, [0.1 + hue, 0.4 + i * 0.06, 0.26], p.id + i);
       else {
-        R.add('ball', x, p.y + 3.4 * s, p.z, 2.8 * s, 2.5 * s, 2.8 * s, [0.3 + hue, 0.58, 0.2], p.id);
-        R.add('ball', x + 0.7 * s, p.y + 4.3 * s, p.z, 1.7 * s, 1.6 * s, 1.7 * s, [0.4 + hue, 0.66, 0.22], p.id);
+        R.add('ball', x + sway, p.y + 3.4 * s, p.z, 2.8 * s, 2.5 * s, 2.8 * s, [0.3 + hue, 0.58, 0.2], p.id);
+        R.add('ball', x + 0.7 * s + sway * 1.6, p.y + 4.3 * s, p.z, 1.7 * s, 1.6 * s, 1.7 * s, [0.4 + hue, 0.66, 0.22], p.id);
       }
     } else if (p.type === 'rock') {
       R.add('ball', x, p.y + 0.5 * s, p.z, 2.4 * s, 2 * s, 2.1 * s, [0.52, 0.53, 0.6], p.id);
@@ -149,6 +180,12 @@ export function drawPlayer(R, a) {
   limb(0.4, 1.46 - low + bob, 0, 0.62, 0.17, a.weapon === 'pickaxe' ? walk : aim * 0.82, color);
   const hand = at(-0.34, 1.46 - low + bob - Math.cos(swing) * 0.6, -Math.sin(swing) * 0.6);
   drawWeapon(R, a.weapon || 'pickaxe', ...hand, a.yaw, a.pitch - (a.recoil || 0));
+  if (a.recoil > 0.1 && WEAPONS[a.weapon]?.mag) {
+    const reach = { pistol: 0.45, smg: 0.7, rifle: 1.05, shotgun: 0.95, sniper: 1.4 }[a.weapon], cp = Math.cos(a.pitch);
+    const tip = [hand[0] + Math.sin(a.yaw) * cp * reach, hand[1] + Math.sin(a.pitch) * reach, hand[2] + Math.cos(a.yaw) * cp * reach];
+    R.add('ball', ...tip, 0.3, 0.3, 0.3, [1, 0.8, 0.3], a.recoil * 40, 0, 0, 1);
+    for (const roll of [0, 1.57]) R.add('box', ...tip, 0.62, 0.07, 0.07, [1, 0.95, 0.7], a.yaw, 0, roll + a.recoil * 20, 1);
+  }
   if (a.glide) {
     for (const side of [-1, 1]) {
       R.add('box', ...at(side * 1.1, 2.75, 0), 2.2, 0.08, 1.2, color, a.yaw, 0, -side * 0.22, 0.25);

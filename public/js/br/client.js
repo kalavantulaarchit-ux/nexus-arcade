@@ -1,7 +1,7 @@
 // Battle royale client: lobby, input, prediction, camera, HUD.
 import { World, stepPlayer, rayWorld, rayBox, lookDir, buildTarget, DT, HALF, POIS, KEY, WEAPONS, HEALS, BUILD_COST, MATERIALS } from '../../shared/game.js';
 import { Renderer, norm, cross } from './gl.js';
-import { staticMesh, drawProps, drawPiece, drawPlayer, drawLoot, drawStorm } from './scene.js';
+import { staticMesh, SEA, drawProps, drawPiece, drawPlayer, drawLoot, drawStorm } from './scene.js';
 import { send, on, connect } from '../net.js';
 import { sfx } from '../audio.js';
 
@@ -80,6 +80,7 @@ function runMatch(start, exit) {
   try { R = new Renderer(canvas); } catch (e) { el.remove(); throw e; }
   const world = new World(start.seed);
   R.setStatic(staticMesh(world));
+  R.setWater(SEA, 700);
   const loot = new Map(start.loot.map(l => [l.lid, l]));
   const roster = new Map(start.roster.map(p => [p.id, p]));
   const meId = start.you, myTeam = roster.get(meId).team;

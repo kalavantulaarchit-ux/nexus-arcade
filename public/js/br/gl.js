@@ -12,8 +12,10 @@ void main(){
 const FS = `#version 300 es
 precision highp float;
 in vec3 vN, vC, vW; in vec4 vL; in float vE;
-uniform vec3 eye, sun, fog; uniform float alpha; uniform highp sampler2DShadow shadow;
+uniform vec3 eye, sun, fog; uniform float alpha, time; uniform highp sampler2DShadow shadow;
 out vec4 o;
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+1.),f.x), f.y); }
 void main(){
   vec3 n = normalize(vN);
   vec3 p = vL.xyz / vL.w * .5 + .5;
@@ -25,9 +27,30 @@ void main(){
   }
   float d = max(dot(n, sun), 0.);
   vec3 amb = mix(vec3(.30,.27,.34), vec3(.52,.62,.82), n.y*.5+.5);
-  vec3 c = vC * (amb + vec3(1.15,.98,.78) * d * s);
+  vec3 base = vC;
+  float water = step(1.5, vE);
+  float far = length(vW - eye);
+  if (water > .5) {
+    vec2 w = vW.xz * .16;
+    float a = noise(w + vec2(time*.35, time*.2)), b = noise(w*2.3 - vec2(time*.5, time*.3));
+    n = normalize(vec3((a-.5)*.5, 1., (b-.5)*.5));
+  } else if (vE < .1) {
+    // patchy colour and fine grain so large surfaces are not flat; grain fades with distance
+    vec2 p = vW.xz + vW.y * .7;
+    base *= .86 + .2 * noise(p * .11) + .14 * (noise(p * 1.7) - .25) * clamp(1. - far/60., 0., 1.);
+    base *= mix(1., .82 + .18 * clamp(vW.y * .25, 0., 1.), 1. - abs(n.y));   // darker towards the foot of walls
+  }
+  d = max(dot(n, sun), 0.);
+  vec3 c = base * (amb + vec3(1.28,1.02,.72) * d * s);
+  vec3 view = normalize(eye - vW);
+  if (water > .5) {
+    c = mix(c, vec3(.62,.72,.9), pow(1. - max(view.y, 0.), 4.) * .8);
+    c += vec3(1.,.85,.6) * pow(max(dot(reflect(-sun, n), view), 0.), 90.) * 1.4 * s;
+  }
   c += vC * pow(1. - max(dot(n, normalize(eye - vW)), 0.), 3.) * .18;
-  c = mix(c, vC * 1.25, vE);
+  c = mix(c, vC * 1.25, clamp(vE, 0., 1.) * (1. - water));
+  c = mix(vec3(dot(c, vec3(.299,.587,.114))), c, 1.08);   // a touch more saturation
+  c = c / (1. + max(c - .75, 0.) * .55);                    // soft highlights
   float f = 1. - exp(-pow(length(vW - eye) / 330., 2.));
   o = vec4(mix(c, fog, f), alpha);
 }`;
@@ -48,6 +71,13 @@ void main(){
     float k = n(p)*.6 + n(p*2.3)*.28 + n(p*5.1)*.12;
     c = mix(c, vec3(.97,.92,.94), smoothstep(.55,.82,k) * min(1., d.y*5.) * .85);
   }
+  // two ridges of distant mountains
+  float az = atan(d.x, d.z);
+  float ridge = .035 + .05*n(vec2(az*7., 1.)) + .018*n(vec2(az*23., 4.));
+  float near_ = .01 + .04*n(vec2(az*11., 9.)) + .01*n(vec2(az*37., 2.));
+  if (d.y < ridge) c = mix(c, vec3(.50,.52,.74), smoothstep(ridge, ridge-.003, d.y));
+  if (d.y < near_) c = mix(c, vec3(.40,.45,.64), smoothstep(near_, near_-.003, d.y));
+  c = mix(c, vec3(.66,.66,.82), smoothstep(.02, -.03, d.y));
   o = vec4(c, 1.);
 }`;
 
@@ -182,6 +212,16 @@ export class Renderer {
     this.static.list.push(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0);
     this.upload(this.static);
   }
+  setWater(y, half) {
+    const o = [], col = [0.09, 0.36, 0.55], n = 14, step = half * 2 / n;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const x = -half + i * step, z = -half + j * step;
+      quad(o, [x, y, z], [x, y, z + step], [x + step, y, z + step], [x + step, y, z], col);
+    }
+    this.water = this.mesh(o);
+    this.water.list.push(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 2);
+    this.upload(this.water);
+  }
   begin() { for (const s of Object.values(this.shapes)) s.list.length = 0; this.ghost.list.length = 0; }
   // Transform = translate * rotateY(yaw) * rotateX(pitch) * rotateZ(roll) * scale.
   add(shape, x, y, z, sx, sy, sz, c, yaw = 0, pitch = 0, roll = 0, glow = 0) {
@@ -249,10 +289,12 @@ export class Renderer {
     gl.uniform3fv(m.u.sun, this.sun);
     gl.uniform3f(m.u.fog, 0.66, 0.66, 0.82);
     gl.uniform1f(m.u.alpha, 1);
+    gl.uniform1f(m.u.time, time);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
     gl.uniform1i(m.u.shadow, 0);
     for (const s of solid) this.draw(s);
+    this.draw(this.water);
     if (this.ghost.count) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false); gl.uniform1f(m.u.alpha, 0.28);
