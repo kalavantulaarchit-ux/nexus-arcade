@@ -72,6 +72,11 @@ dialog input{width:100%;margin-bottom:10px}
 .br-view{width:100%;height:100%;display:block}
 .hud{position:absolute;inset:0;pointer-events:none;text-shadow:0 1px 3px #000}
 .hud button,.hud .panel{pointer-events:auto}
+.crosshair{z-index:1}
+#scope{position:absolute;inset:0;background:radial-gradient(circle at center,transparent 0 36vmin,#05060a 36.6vmin)}
+#scope::before,#scope::after{content:'';position:absolute;background:#000c}
+#scope::before{left:calc(50% - 36vmin);width:72vmin;top:50%;height:1px}
+#scope::after{top:calc(50% - 36vmin);height:72vmin;left:50%;width:1px}
 .crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:24px;font-weight:300}
 .hitmark{position:absolute;left:calc(50% + 18px);top:calc(50% - 34px);font-weight:800;font-size:18px;opacity:0}
 .hitmark.head{color:#ffd33d;font-size:23px}.hitmark.show{animation:pop .6s forwards}

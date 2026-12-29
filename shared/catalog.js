@@ -4,7 +4,7 @@ export const CATEGORIES = ['Action', 'FPS', 'Racing', 'Horror', 'Survival', 'Mul
 export const GAMES = [
   { id: 'dropzone', title: 'Dropzone: Last Light', cats: ['Action', 'Multiplayer', 'Survival'], added: '2026-12-24', featured: true, online: true,
     blurb: 'Drop in, loot up, build fast and outlast the storm. Up to 24 players in solo, duos or squads.',
-    controls: 'WASD move · Mouse aim/fire · Shift sprint · C crouch · Space jump · E pick up · R reload · 1-6 weapons · Q wall, F floor, V ramp · T material · G drop · Enter chat', art: ['#0ff0c8', '#5b2bff', 'island'] },
+    controls: 'WASD move · Mouse aim/fire · Right click hold to scope · Shift sprint · C crouch · Space jump · E pick up · R reload · 1-6 weapons · Q wall, F floor, V ramp · T material · G drop · Enter chat', art: ['#0ff0c8', '#5b2bff', 'island'] },
   { id: 'trails', title: 'Light Trails', cats: ['Multiplayer', 'Action', 'Strategy'], added: '2026-12-23', featured: true, online: true,
     blurb: 'Real-time online arena. Box your rivals in before they box you.', controls: 'Arrows / WASD or swipe to steer', art: ['#ff2bd6', '#2bd6ff', 'trails'] },
   { id: 'neonstrike', title: 'Neon Strike', cats: ['FPS', 'Action'], added: '2026-12-20', featured: true,

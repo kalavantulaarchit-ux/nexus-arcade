@@ -8,7 +8,8 @@ export const RADIUS = 0.45;
 export const STEP = 0.65;
 export const MAX_PLAYERS = 24;
 
-export const KEY = { F: 1, B: 2, L: 4, R: 8, JUMP: 16, SPRINT: 32, CROUCH: 64 };
+export const KEY = { F: 1, B: 2, L: 4, R: 8, JUMP: 16, SPRINT: 32, CROUCH: 64, AIM: 128 };
+export const AIM_SPREAD = 0.35;   // aiming down sights tightens the shot
 
 export const WEAPONS = {
   pickaxe: { name: 'Pickaxe', dmg: 20, rate: 0.45, range: 3.2, spread: 0, pellets: 1, color: [0.75, 0.75, 0.8] },
@@ -249,7 +250,7 @@ export function stepPlayer(p, input, dt, world) {
   const height = p.crouch ? 1.2 : 1.8;
   const f = (k & KEY.F ? 1 : 0) - (k & KEY.B ? 1 : 0);
   const s = (k & KEY.R ? 1 : 0) - (k & KEY.L ? 1 : 0);
-  let speed = p.glide ? 16 : p.crouch ? 3 : (k & KEY.SPRINT && f > 0) ? 9.5 : 6;
+  let speed = p.glide ? 16 : p.crouch ? 3 : k & KEY.AIM ? 3.5 : (k & KEY.SPRINT && f > 0) ? 9.5 : 6;
   const len = Math.hypot(f, s) || 1;
   const sin = Math.sin(input.yaw), cos = Math.cos(input.yaw);
   const vx = (sin * f - cos * s) / len * speed, vz = (cos * f + sin * s) / len * speed;

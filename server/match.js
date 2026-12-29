@@ -1,7 +1,7 @@
 // Server-authoritative battle royale match.
 import { randomInt } from 'node:crypto';
 import { World, stepPlayer, rayWorld, rayBox, lookDir, buildTarget, buildKey, terrain, DT, HALF, MAX_PLAYERS,
-  WEAPONS, HEALS, MATERIALS, BUILD_COST, KEY } from '../shared/game.js';
+  WEAPONS, HEALS, MATERIALS, BUILD_COST, KEY, AIM_SPREAD } from '../shared/game.js';
 import { recordResult } from './db.js';
 
 const TEAM_SIZE = { solo: 1, duos: 2, squads: 4 };
@@ -207,7 +207,7 @@ export class Match {
   onInput(p, m) {
     if (this.state !== 'playing' || !p.alive) return;
     if (![m.seq, m.k, m.yaw, m.pitch].every(Number.isFinite)) return;
-    if (p.queue.length < 30) p.queue.push({ seq: m.seq, k: m.k & 127, yaw: m.yaw, pitch: Math.max(-1.5, Math.min(1.5, m.pitch)), fire: !!m.fire,
+    if (p.queue.length < 30) p.queue.push({ seq: m.seq, k: m.k & 255, yaw: m.yaw, pitch: Math.max(-1.5, Math.min(1.5, m.pitch)), fire: !!m.fire,
       ay: Number.isFinite(m.ay) ? m.ay : m.yaw, ap: Number.isFinite(m.ap) ? Math.max(-1.5, Math.min(1.5, m.ap)) : m.pitch });
   }
 
@@ -270,9 +270,10 @@ export class Match {
     p.cooldown = w.rate;
     const eye = [p.x, p.y + (p.crouch ? 1.0 : 1.55), p.z];
     const ends = [];
+    const spread = w.spread * (p.input.k & KEY.AIM ? AIM_SPREAD : 1);
     const damage = new Map();
     for (let i = 0; i < w.pellets; i++) {
-      const d = lookDir((p.input.ay ?? p.yaw) + (Math.random() - 0.5) * 2 * w.spread, (p.input.ap ?? p.pitch) + (Math.random() - 0.5) * 2 * w.spread);
+      const d = lookDir((p.input.ay ?? p.yaw) + (Math.random() - 0.5) * 2 * spread, (p.input.ap ?? p.pitch) + (Math.random() - 0.5) * 2 * spread);
       const hit = rayWorld(this.world, eye, d, w.range);
       let t = hit.t, victim = null, head = false;
       for (const q of this.players.values()) {

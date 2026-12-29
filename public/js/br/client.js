@@ -61,18 +61,18 @@ function runMatch(start, exit) {
   el.className = 'br';
   el.innerHTML = `<canvas class="br-view"></canvas>
     <div class="hud">
-      <div class="crosshair">+</div><div class="hitmark"></div><div class="hurt"></div>
+      <div id="scope" hidden></div><div class="crosshair">+</div><div class="hitmark"></div><div class="hurt"></div>
       <div class="topbar"><span id="alive"></span><span id="kills"></span><span id="storm"></span></div>
       <canvas id="map" width="170" height="170"></canvas><div id="feed"></div><div id="note"></div><div id="prompt"></div>
       <div id="vitals"><div class="bar shield"><i></i><b></b></div><div class="bar health"><i></i><b></b></div></div>
       <div id="mats"></div><div id="ammo"></div><div id="slots"></div>
       <div class="hudbtns"><button class="chip" data-h="help">Controls</button><button class="chip" data-h="full">Fullscreen</button><button class="chip" data-h="exit">Leave match</button></div>
       <div id="help" class="panel" hidden><h3>Controls</h3><p>Click the view to capture the mouse (Esc releases it).</p>
-        <p><b>WASD</b> move · <b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch<br><b>Left click</b> shoot / use · <b>1–6</b> or wheel: weapons<br>
+        <p><b>WASD</b> move · <b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch<br><b>Left click</b> shoot / use · <b>Hold right click</b> (or Z) aim · <b>1–6</b> or wheel: weapons<br>
         <b>E</b> pick up · <b>R</b> reload · <b>G</b> drop<br><b>Q</b> wall · <b>F</b> floor · <b>V</b> ramp · <b>T</b> material · click to place</p></div>
       <div id="spectate" hidden></div><div id="result" class="panel" hidden></div>
     </div>
-    <div class="touch"><div class="stick"><i></i></div><div class="tbtns">${[['fire', 'Fire'], ['jump', 'Jump'], ['use', 'Take'], ['reload', 'Reload'], ['wall', 'Wall'], ['ramp', 'Ramp'], ['floor', 'Floor'], ['mat', 'Material'], ['drop', 'Drop']].map(([k, n]) => `<button data-touch="${k}">${n}</button>`).join('')}</div></div>`;
+    <div class="touch"><div class="stick"><i></i></div><div class="tbtns">${[['fire', 'Fire'], ['jump', 'Jump'], ['use', 'Take'], ['reload', 'Reload'], ['wall', 'Wall'], ['ramp', 'Ramp'], ['floor', 'Floor'], ['mat', 'Material'], ['drop', 'Drop'], ['aim', 'Aim']].map(([k, n]) => `<button data-touch="${k}">${n}</button>`).join('')}</div></div>`;
   document.body.appendChild(el);
   const $ = (s) => el.querySelector(s);
   const canvas = $('.br-view'), mapCv = $('#map');
@@ -88,7 +88,7 @@ function runMatch(start, exit) {
   let yaw = start.yaw, pitch = -0.25, seq = 0, pending = [], you = null, storm = null, alive = start.roster.length;
   let remote = new Map(), snaps = [], over = false, spectate = null, building = null, matIndex = 0, shakeHurt = 0, recoil = 0, stepPhase = 0;
   const keys = new Set(), tracers = [], sparks = [], shakes = new Map(), anim = new Map();
-  let firing = false, fireLatch = false, jumpLatch = false, touchMove = [0, 0];
+  let aimHeld = false, firing = false, fireLatch = false, jumpLatch = false, touchMove = [0, 0];
   const mats = Object.keys(MATERIALS);
   let camEye = [pred.x, pred.y + 3, pred.z], camFwd = lookDir(yaw, pitch);
 
@@ -163,6 +163,9 @@ function runMatch(start, exit) {
   }));
 
   // ---- input ----
+  // Aiming needs a gun in hand, feet out of the glider and no build mode.
+  const aiming = () => aimHeld && !building && !!you?.alive && !pred.glide && !!WEAPONS[you.inv[you.slot]?.id]?.mag && !you.reload;
+  const scoped = () => aiming() && you.inv[you.slot].id === 'sniper';
   const act = (a, extra) => send({ t: 'br.act', a, ...extra });
   const setBuild = (type) => { if (you && !you.alive) return; building = building === type ? null : type; if (building) note(`${building} (${mats[matIndex]}): click to place, ${BUILD_COST} material`); };
   function primary() {
@@ -176,13 +179,14 @@ function runMatch(start, exit) {
   }
   const onKey = (e) => {
     if (e.target.matches?.('input, textarea')) return;
-    if (e.type === 'keyup') { keys.delete(e.code); return; }
+    if (e.type === 'keyup') { keys.delete(e.code); if (e.code === 'KeyZ') aimHeld = false; return; }
     keys.add(e.code);
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     if (e.code === 'Space') jumpLatch = true;   // a quick tap must not fall between two ticks
     if (/^Digit[1-6]$/.test(e.code)) { building = null; act('slot', { slot: +e.code.slice(5) - 1 }); }
     if (e.code === 'KeyE') act('pickup');
+    if (e.code === 'KeyZ') aimHeld = true;
     if (e.code === 'KeyR') act('reload');
     if (e.code === 'KeyG') act('drop');
     if (e.code === 'KeyQ') setBuild('wall');
@@ -192,10 +196,19 @@ function runMatch(start, exit) {
     if (e.code === 'Enter' || e.code === 'KeyX') primary();
   };
   const onKeyUp = (e) => { onKey(e); if (e.code === 'KeyX' || e.code === 'Enter') firing = false; };
-  const look = (dx, dy) => { yaw -= dx * 0.0025; pitch = Math.max(-1.3, Math.min(1.3, pitch - dy * 0.0025)); };
+  const look = (dx, dy) => {
+    const k = scoped() ? 0.0007 : aiming() ? 0.0015 : 0.0025;   // finer control when zoomed
+    yaw -= dx * k; pitch = Math.max(-1.3, Math.min(1.3, pitch - dy * k));
+  };
   const onMouse = (e) => { if (document.pointerLockElement === canvas || (drag && e.buttons)) look(e.movementX, e.movementY); };
   let drag = false;
   canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 2) {
+      e.preventDefault();
+      aimHeld = true;
+      if (document.pointerLockElement !== canvas) { drag = true; canvas.requestPointerLock?.()?.catch?.(() => {}); }
+      return;
+    }
     if (e.button !== 0) return;
     if (document.pointerLockElement === canvas) return primary();
     drag = true;
@@ -204,8 +217,11 @@ function runMatch(start, exit) {
   });
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (you) { building = null; act('slot', { slot: (you.slot + (e.deltaY > 0 ? 1 : 5)) % 6 }); } }, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  const onUp = () => { firing = false; drag = false; };
-  const onBlur = () => { keys.clear(); firing = false; };
+  const onUp = (e) => {
+    if (e.button === 2) aimHeld = false; else firing = false;
+    if (!e.buttons) drag = false;
+  };
+  const onBlur = () => { keys.clear(); firing = false; aimHeld = false; };
   addEventListener('keydown', onKey); addEventListener('keyup', onKeyUp);
   addEventListener('mousemove', onMouse); addEventListener('mouseup', onUp); addEventListener('blur', onBlur);
   document.activeElement?.blur?.();
@@ -232,6 +248,7 @@ function runMatch(start, exit) {
         else if (btn === 'use') act('pickup');
         else if (btn === 'reload') act('reload');
         else if (btn === 'drop') act('drop');
+        else if (btn === 'aim') aimHeld = !aimHeld;   // tap on, tap off
         else if (btn === 'mat') { matIndex = (matIndex + 1) % mats.length; note('Material: ' + mats[matIndex]); }
         else setBuild(btn);
         touches.set(t.identifier, { btn });
@@ -274,6 +291,7 @@ function runMatch(start, exit) {
     jumpLatch = false;
     if (held('ShiftLeft', 'ShiftRight') || touchMove[1] < -0.9) k |= KEY.SPRINT;
     if (held('KeyC')) k |= KEY.CROUCH;
+    if (aiming()) k |= KEY.AIM;
     // Aim from the character's eyes at whatever is under the crosshair.
     const range = 250;
     let t = rayWorld(world, camEye, camFwd, range).t;
@@ -329,7 +347,7 @@ function runMatch(start, exit) {
     ticked = t;
     while (acc >= DT) { sendInput(); acc -= DT; }
   }, 1000 / 60);
-  let raf, last = performance.now(), hudAt = 0, frames = 0;
+  let raf, last = performance.now(), hudAt = 0, frames = 0, zoom = 0, fov = 1.12;
   function frame(now) {
     raf = requestAnimationFrame(frame);
     frames++;
@@ -351,9 +369,12 @@ function runMatch(start, exit) {
     }
     camFwd = lookDir(yaw, pitch);
     const right = norm(cross(camFwd, [0, 1, 0]));
-    const head = [focus.x + right[0] * 0.75, focus.y + (focus.crouch ? 1.45 : 1.95), focus.z + right[2] * 0.75];
-    const dist = focus.glide ? 8 : 4.6, back = camFwd.map(v => -v);
-    const clear = Math.max(0.6, rayWorld(world, head, back, dist).t - 0.3);
+    const ads = !dead && aiming(), sniping = !dead && scoped();
+    zoom += ((ads ? 1 : 0) - zoom) * Math.min(1, dt * 14);
+    const side = sniping ? 0 : 0.75 + zoom * 0.25;
+    const head = [focus.x + right[0] * side, focus.y + (sniping ? (focus.crouch ? 1 : 1.55) : focus.crouch ? 1.45 + zoom * 0.2 : 1.95 + zoom * 0.15), focus.z + right[2] * side];
+    const dist = sniping ? 0 : focus.glide ? 8 : 4.6 - zoom * 1.6, back = camFwd.map(v => -v);
+    const clear = Math.max(sniping ? 0 : 0.6, rayWorld(world, head, back, dist).t - 0.3);
     camEye = head.map((v, i) => v + back[i] * Math.min(dist, clear));
     shakeHurt = Math.max(0, shakeHurt - dt);
     recoil = Math.max(0, recoil - dt * 1.4);
@@ -375,7 +396,7 @@ function runMatch(start, exit) {
       drawPlayer(R, { ...p, team: roster.get(id).team, phase: a.phase, moving: a.speed > 0.6, recoil: a.recoil, air: a.air });
     };
     for (const [id, p] of remote) if (id !== meId) draw(id, p);
-    if (!dead) draw(meId, { ...pred, yaw, pitch, weapon: you?.inv[you.slot]?.id || 'pickaxe' });
+    if (!dead && !sniping) draw(meId, { ...pred, yaw, pitch, weapon: you?.inv[you.slot]?.id || 'pickaxe' });
     for (let i = tracers.length - 1; i >= 0; i--) {
       const tr = tracers[i], d = tr.end.map((v, j) => v - tr.from[j]), len = Math.hypot(...d);
       R.add('box', ...tr.from.map((v, j) => v + d[j] / 2), 0.035, 0.035, len, tr.color, Math.atan2(d[0], d[2]), -Math.asin(d[1] / (len || 1)), 0, 1);
@@ -388,7 +409,10 @@ function runMatch(start, exit) {
     }
     if (building && !dead) drawPiece(R, { ...buildTarget(pred, yaw, pitch, building), mat: mats[matIndex], hp: 1, max: 1 }, 'ghost');
     if (storm) drawStorm(R, storm, eye, time);
-    R.render({ eye, fwd: camFwd, time, fov: keys.has('ShiftLeft') && !dead ? 1.24 : 1.12 });
+    $('#scope').hidden = !sniping;
+    $('.crosshair').hidden = sniping;
+    fov = sniping ? 0.3 : 1.12 - zoom * 0.42 + (keys.has('ShiftLeft') && !dead && !ads ? 0.12 : 0);
+    R.render({ eye, fwd: camFwd, time, fov });
     if (now - hudAt > 90) { hudAt = now; hud(); }
   }
 
@@ -429,7 +453,7 @@ function runMatch(start, exit) {
   raf = requestAnimationFrame(frame);
 
   // Small hook used by the automated browser test.
-  window.__br = { face(a, b = pitch) { yaw = a; pitch = b; }, get frames() { return frames; }, get you() { return you; }, get pos() { return { ...pred }; }, get alive() { return alive; }, get remote() { return remote; }, world, loot };
+  window.__br = { get fov() { return fov; }, face(a, b = pitch) { yaw = a; pitch = b; }, get frames() { return frames; }, get you() { return you; }, get pos() { return { ...pred }; }, get alive() { return alive; }, get remote() { return remote; }, world, loot };
 
   return () => {
     cancelAnimationFrame(raf);

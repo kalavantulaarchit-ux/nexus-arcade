@@ -155,6 +155,21 @@ test('squads: four to a team', () => {
   assert.deepEqual(sizes, [4, 4]);
 });
 
+test('aiming down sights tightens the spread', () => {
+  const spread = (k) => {
+    const { m, players: [a] } = setup();
+    let total = 0, n = 0;
+    for (let i = 0; i < 60; i++) {
+      arm(a, 'shotgun'); m.events = [];
+      hold(m, a, 1, { fire: true, k });
+      for (const e of m.events) if (e[0] === 'shot') for (const [x, , z] of e[4]) { total += Math.abs(Math.atan2(x - a.x, z - a.z)); n++; }
+    }
+    return total / n;
+  };
+  const hip = spread(0), ads = spread(128);
+  assert.ok(ads < hip * 0.6, `hip ${hip} aim ${ads}`);
+});
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try { fn(); console.log('PASS', name); }
