@@ -12,7 +12,7 @@ void main(){
 const FS = `#version 300 es
 precision highp float;
 in vec3 vN, vC, vW; in vec4 vL; in float vE;
-uniform vec3 eye, sun, fog; uniform float alpha, time; uniform highp sampler2DShadow shadow;
+uniform vec3 eye, sun, fog; uniform float alpha, time, cosmos; uniform highp sampler2DShadow shadow;
 out vec4 o;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+1.),f.x), f.y); }
@@ -52,14 +52,14 @@ void main(){
   c = mix(vec3(dot(c, vec3(.299,.587,.114))), c, 1.08);   // a touch more saturation
   c = c / (1. + max(c - .75, 0.) * .55);                    // soft highlights
   float f = 1. - exp(-pow(length(vW - eye) / 330., 2.));
-  o = vec4(mix(c, fog, f), alpha);
+  o = vec4(mix(c, fog, f) * mix(vec3(1.), vec3(.1,.12,.22), cosmos), alpha);
 }`;
 const SHADOW_FS = `#version 300 es
 precision highp float; void main(){}`;
 const SKY_VS = `#version 300 es
 out vec2 uv; void main(){ uv = vec2((gl_VertexID<<1)&2, gl_VertexID&2)*2.-1.; gl_Position = vec4(uv,.9999,1.); }`;
 const SKY_FS = `#version 300 es
-precision highp float; in vec2 uv; uniform vec3 f, r, u, sun; uniform float time; out vec4 o;
+precision highp float; in vec2 uv; uniform vec3 f, r, u, sun; uniform float time, cosmos; out vec4 o;
 float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 float n(vec2 p){ vec2 i=floor(p), g=fract(p); g=g*g*(3.-2.*g); return mix(mix(h(i),h(i+vec2(1,0)),g.x), mix(h(i+vec2(0,1)),h(i+1.),g.x), g.y); }
 void main(){
@@ -78,6 +78,10 @@ void main(){
   if (d.y < ridge) c = mix(c, vec3(.50,.52,.74), smoothstep(ridge, ridge-.003, d.y));
   if (d.y < near_) c = mix(c, vec3(.40,.45,.64), smoothstep(near_, near_-.003, d.y));
   c = mix(c, vec3(.66,.66,.82), smoothstep(.02, -.03, d.y));
+  if (cosmos > 0.) {
+    vec3 q = d*160.; float star = step(.995, fract(sin(dot(floor(q), vec3(12.9,78.2,37.7)))*43758.5453)) * smoothstep(.45, .1, length(fract(q)-.5));
+    c = mix(c, vec3(.006,.008,.022) + star*vec3(.8,.85,1.), cosmos);
+  }
   o = vec4(c, 1.);
 }`;
 
@@ -245,7 +249,7 @@ export class Renderer {
     this.gl.bindVertexArray(m.vao);
     this.gl.drawArraysInstanced(this.gl.TRIANGLES, 0, m.verts, m.count);
   }
-  render({ eye, fwd, fov = 1.15, time = 0 }) {
+  render({ eye, fwd, fov = 1.15, time = 0, cosmos = 0 }) {
     const gl = this.gl, cv = this.canvas;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const w = Math.max(1, Math.round(cv.clientWidth * dpr)), h = Math.max(1, Math.round(cv.clientHeight * dpr));
@@ -277,6 +281,7 @@ export class Renderer {
     gl.uniform3fv(this.sky.u.u, up.map(v => v * t));
     gl.uniform3fv(this.sky.u.sun, this.sun);
     gl.uniform1f(this.sky.u.time, time);
+    gl.uniform1f(this.sky.u.cosmos, cosmos);
     gl.bindVertexArray(null);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.depthMask(true);
@@ -290,6 +295,7 @@ export class Renderer {
     gl.uniform3f(m.u.fog, 0.66, 0.66, 0.82);
     gl.uniform1f(m.u.alpha, 1);
     gl.uniform1f(m.u.time, time);
+    gl.uniform1f(m.u.cosmos, cosmos);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
     gl.uniform1i(m.u.shadow, 0);

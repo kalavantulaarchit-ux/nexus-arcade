@@ -73,3 +73,31 @@ const SOUNDS = {
 export function sfx(name, volume = 0.6) {
   if (volume > 0.02 && ready()) SOUNDS[name]?.(Math.min(1, volume));
 }
+
+// A deep swelling drone for the victory cinematic. Returns a function that fades it out.
+export function cosmic() {
+  if (!ready()) return () => {};
+  const t = ctx.currentTime, out = ctx.createGain(), filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(90, t);
+  filter.frequency.exponentialRampToValueAtTime(900, t + 9);
+  filter.frequency.exponentialRampToValueAtTime(320, t + 20);
+  out.gain.setValueAtTime(0.0001, t);
+  out.gain.exponentialRampToValueAtTime(0.5, t + 8);
+  out.gain.exponentialRampToValueAtTime(0.12, t + 18);
+  out.gain.exponentialRampToValueAtTime(0.0001, t + 40);
+  filter.connect(out); out.connect(master);
+  const voices = [[36.7, 'sawtooth', 0.5], [37.1, 'sawtooth', 0.4], [55, 'sine', 0.6], [110.4, 'triangle', 0.22], [164.8, 'sine', 0.12], [220.7, 'sine', 0.07]].map(([f, type, v]) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.value = f; g.gain.value = v;
+    o.connect(g); g.connect(filter); o.start(t); o.stop(t + 41);
+    return o;
+  });
+  return () => {
+    const now = ctx.currentTime;
+    out.gain.cancelScheduledValues(now);
+    out.gain.setValueAtTime(Math.max(0.0001, out.gain.value), now);
+    out.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+    for (const o of voices) try { o.stop(now + 0.7); } catch { /* already stopped */ }
+  };
+}

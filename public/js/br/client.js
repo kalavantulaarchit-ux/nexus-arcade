@@ -2,6 +2,7 @@
 import { World, stepPlayer, rayWorld, rayBox, lookDir, buildTarget, DT, HALF, POIS, KEY, WEAPONS, HEALS, BUILD_COST, MATERIALS } from '../../shared/game.js';
 import { Renderer, norm, cross } from './gl.js';
 import { staticMesh, SEA, drawProps, drawPiece, drawPlayer, drawLoot, drawStorm } from './scene.js';
+import { playVictory } from './victory.js';
 import { send, on, connect } from '../net.js';
 import { sfx } from '../audio.js';
 
@@ -17,10 +18,12 @@ export default function dropzone(host) {
       <label class="check"><input type="checkbox" id="bots" checked> Fill empty slots with bots</label>
       <div class="row"><button class="btn big" data-act="play">Quick match</button><button class="btn ghost" data-act="private">Private lobby</button></div>
       <div class="row"><input id="code" maxlength="5" placeholder="Lobby code"><button class="btn ghost" data-act="join">Join lobby</button></div>
+      <button class="link" data-act="preview">Preview the victory screen</button>
     </div>
     <div class="br-lobby" hidden></div></div>`;
   const setup = host.querySelector('.br-setup'), lobbyBox = host.querySelector('.br-lobby');
-  let mode = 'solo';
+  let mode = 'solo', preview = null;
+  const endPreview = () => { preview?.destroy(); preview = null; };
   host.querySelector('.br-menu').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -28,6 +31,11 @@ export default function dropzone(host) {
     const bots = host.querySelector('#bots').checked, act = b.dataset.act;
     if (act === 'play') send({ t: 'br.play', mode, bots });
     if (act === 'private') send({ t: 'br.play', mode, bots, private: true });
+    if (act === 'preview') {
+      try {
+        preview = playVictory(document.body, { name: 'Your name', badge: 'Preview', stats: [['Eliminations', '—'], ['Survived', '—'], ['Players', '—'], ['XP earned', '—']], onExit: endPreview });
+      } catch (err) { console.error(err); b.textContent = 'Your browser cannot show this effect'; }
+    }
     if (act === 'join') send({ t: 'br.join', code: host.querySelector('#code').value });
     if (act === 'start') send({ t: 'br.start' });
     if (act === 'leave') { send({ t: 'br.leave' }); lobbyBox.hidden = true; lobbyBox.innerHTML = ''; setup.hidden = false; }
@@ -45,6 +53,7 @@ export default function dropzone(host) {
   }));
   offs.push(on('br.start', (m) => {
     stopMatch?.();
+    endPreview();
     try { stopMatch = runMatch(m, () => { send({ t: 'br.leave' }); stopMatch(); stopMatch = null; lobbyBox.hidden = true; lobbyBox.innerHTML = ''; setup.hidden = false; }); }
     catch (e) { console.error(e); send({ t: 'br.leave' }); lobbyBox.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
   }));
@@ -53,7 +62,7 @@ export default function dropzone(host) {
     lobbyBox.hidden = true; lobbyBox.innerHTML = ''; setup.hidden = false;
   }));
   send({ t: 'br.sync' });   // fetch the lobby if we were added to one before this screen loaded
-  return () => { offs.forEach(f => f()); send({ t: 'br.leave' }); stopMatch?.(); };
+  return () => { offs.forEach(f => f()); endPreview(); send({ t: 'br.leave' }); stopMatch?.(); };
 }
 
 function runMatch(start, exit) {
@@ -92,6 +101,8 @@ function runMatch(start, exit) {
   let aimHeld = false, firing = false, fireLatch = false, jumpLatch = false, touchMove = [0, 0];
   const mats = Object.keys(MATERIALS);
   let camEye = [pred.x, pred.y + 3, pred.z], camFwd = lookDir(yaw, pitch);
+  let cine = null, victory = null;           // set when this player wins
+  const startedAt = performance.now();
 
   const note = (text) => { const n = $('#note'); n.textContent = text; n.classList.add('show'); clearTimeout(n.t); n.t = setTimeout(() => n.classList.remove('show'), 2200); };
   note(matchMedia('(pointer:coarse)').matches ? 'Gliding in. Steer with the stick, land, then find a weapon.' : 'Gliding in. Steer with WASD, land, then find a weapon.');
@@ -154,6 +165,7 @@ function runMatch(start, exit) {
   offs.push(on('br.result', (m) => {
     over = true; building = null;
     document.exitPointerLock?.();
+    if (m.won && startVictory(m)) return;
     sfx(m.won ? 'win' : 'lose');
     const r = $('#result');
     r.hidden = false;
@@ -162,6 +174,23 @@ function runMatch(start, exit) {
       ${m.earned?.length ? `<p>Unlocked: ${m.earned.map(esc).join(', ')}</p>` : ''}
       <div class="row">${m.won ? '' : '<button class="btn ghost" data-h="watch">Spectate</button>'}<button class="btn" data-h="exit">Back to lobby</button></div>`;
   }));
+
+  function startVictory(m) {
+    const secs = Math.round((performance.now() - startedAt) / 1000);
+    try {
+      victory = playVictory(el, {
+        name: roster.get(meId).name,
+        stats: [['Eliminations', m.kills], ['Survived', `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`], [start.mode === 'solo' ? 'Players' : 'Teams', m.teams], ['XP earned', '+' + (m.xp || 0)]],
+        extra: m.earned?.length ? 'Unlocked: ' + m.earned.join(', ') : '',
+        onExit: exit,
+      });
+    } catch (err) { console.error(err); return false; }   // fall back to the plain result panel
+    cine = { at: performance.now(), yaw };
+    $('#result').hidden = true;
+    el.classList.add('cine');
+    keys.clear(); firing = aimHeld = false;
+    return true;
+  }
 
   // ---- input ----
   // Aiming needs a gun in hand, feet out of the glider and no build mode.
@@ -377,6 +406,15 @@ function runMatch(start, exit) {
     const dist = sniping ? 0 : focus.glide ? 8 : 4.6 - zoom * 1.6, back = camFwd.map(v => -v);
     const clear = Math.max(sniping ? 0 : 0.6, rayWorld(world, head, back, dist).t - 0.3);
     camEye = head.map((v, i) => v + back[i] * Math.min(dist, clear));
+    let cosmos = 0;
+    if (cine) {
+      const t = (now - cine.at) / 1000, k = Math.min(1, t / 4.2), e = k * k * (3 - 2 * k);
+      const a = cine.yaw + Math.PI * 0.15 + e * 1.4, radius = 5 + e * 30;
+      const target = [focus.x, focus.y + 1.2 + e * 5, focus.z];
+      camEye = [focus.x - Math.sin(a) * radius, focus.y + 2.2 + e * e * 26, focus.z - Math.cos(a) * radius];
+      camFwd = norm(target.map((v, i) => v - camEye[i]));
+      cosmos = Math.min(1, Math.max(0, (t - 0.6) / 2.6));
+    }
     shakeHurt = Math.max(0, shakeHurt - dt);
     recoil = Math.max(0, recoil - dt * 1.4);
     const eye = camEye.map(v => v + (Math.random() - 0.5) * shakeHurt * 0.4);
@@ -397,7 +435,7 @@ function runMatch(start, exit) {
       drawPlayer(R, { ...p, team: roster.get(id).team, phase: a.phase, moving: a.speed > 0.6, recoil: a.recoil, air: a.air });
     };
     for (const [id, p] of remote) if (id !== meId) draw(id, p);
-    if (!dead && !sniping) draw(meId, { ...pred, yaw, pitch, weapon: you?.inv[you.slot]?.id || 'pickaxe' });
+    if (!dead && (cine || !sniping)) draw(meId, { ...pred, yaw, pitch, weapon: you?.inv[you.slot]?.id || 'pickaxe' });
     for (let i = tracers.length - 1; i >= 0; i--) {
       const tr = tracers[i], d = tr.end.map((v, j) => v - tr.from[j]), len = Math.hypot(...d);
       R.add('box', ...tr.from.map((v, j) => v + d[j] / 2), 0.035, 0.035, len, tr.color, Math.atan2(d[0], d[2]), -Math.asin(d[1] / (len || 1)), 0, 1);
@@ -408,12 +446,13 @@ function runMatch(start, exit) {
       R.add('box', s.p[0], s.p[1], s.p[2], size, size, size, s.color, s.t * 20, s.t * 15, 0, 0.8);
       if ((s.t -= dt) <= 0) sparks.splice(i, 1);
     }
-    if (building && !dead) drawPiece(R, { ...buildTarget(pred, yaw, pitch, building), mat: mats[matIndex], hp: 1, max: 1 }, 'ghost');
-    if (storm) drawStorm(R, storm, eye, time);
+    if (building && !dead && !cine) drawPiece(R, { ...buildTarget(pred, yaw, pitch, building), mat: mats[matIndex], hp: 1, max: 1 }, 'ghost');
+    if (storm && !cine) drawStorm(R, storm, eye, time);
     $('#scope').hidden = !sniping;
     $('.crosshair').hidden = sniping;
     fov = sniping ? 0.3 : 1.12 - zoom * 0.42 + (keys.has('ShiftLeft') && !dead && !ads ? 0.12 : 0);
-    R.render({ eye, fwd: camFwd, time, fov });
+    // once the black hole covers the screen, stop paying for the world behind it
+    if (!victory?.covering) R.render({ eye, fwd: camFwd, time, fov: cine ? 1.05 : fov, cosmos });
     if (now - hudAt > 90) { hudAt = now; hud(); }
   }
 
@@ -458,6 +497,7 @@ function runMatch(start, exit) {
 
   return () => {
     cancelAnimationFrame(raf);
+    victory?.destroy();
     clearInterval(ticker);
     offs.forEach(f => f());
     removeEventListener('keydown', onKey); removeEventListener('keyup', onKeyUp);
